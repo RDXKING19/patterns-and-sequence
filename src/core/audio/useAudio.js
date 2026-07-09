@@ -1,6 +1,6 @@
 // src/core/audio/useAudio.js
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { narrate, stopAudio, setMuted, isMuted } from '../../utils/audio.js';
+import { narrate, stopAudio, setMuted, isMuted, prepareAudio } from '../../utils/audio.js';
 
 /**
  * Hook exposing playNarration / stop and global audio-enabled state.
@@ -14,9 +14,26 @@ export function useAudio() {
     setMuted(!audioEnabled);
   }, [audioEnabled]);
 
+  useEffect(() => {
+    const warmUp = () => {
+      prepareAudio();
+    };
+
+    window.addEventListener('pointerdown', warmUp, { once: true, passive: true });
+    window.addEventListener('keydown', warmUp, { once: true, passive: true });
+    window.addEventListener('touchstart', warmUp, { once: true, passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', warmUp);
+      window.removeEventListener('keydown', warmUp);
+      window.removeEventListener('touchstart', warmUp);
+    };
+  }, []);
+
   const playNarration = useCallback((segments, opts = {}) => {
     const token = Symbol('narration');
     activeRef.current = token;
+    prepareAudio();
 
     return narrate(segments, {
       ...opts,

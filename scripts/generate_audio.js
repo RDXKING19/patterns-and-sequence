@@ -9,6 +9,16 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { WONDER_QUESTIONS } from '../src/features/wonder/wonder.constants.js';
+import {
+  introNarration,
+  storyNarrations,
+  simulationStationNarration,
+  CORRECT_NARRATIONS,
+  WRONG_NARRATIONS,
+  bossBattleNarration,
+  bossWinNarration,
+} from '../src/utils/narration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -53,33 +63,19 @@ const VOICE_SETTINGS = {
 // Generated from the segments actually fired by the app — keep this in
 // sync whenever narration.js changes.
 const phrases = [
-  // WONDER — narrated text is built from each WONDER_QUESTIONS entry
-  // (question + subtext), so it always matches the on-screen card exactly.
-  { text: "Hmm, I wonder! If I have 4 plates with 3 cookies on each, how many cookies are there in total?", style: 'encouragement' },
-  { text: "What if there's a fast way to add the same number again and again?", style: 'thinking' },
-  { text: "Hmm, I wonder! If there are 5 spiders and each spider has 8 legs, how many legs are there altogether?", style: 'encouragement' },
-  { text: "Counting one by one takes so long — is there a quicker way?", style: 'thinking' },
-  { text: "Hmm, I wonder! How can equal groups help us count things faster?", style: 'encouragement' },
-  { text: "Equal groups are like teams of the same size!", style: 'thinking' },
-  { text: "Hmm, I wonder! If we know how many groups and how many in each group, can we find the total without counting?", style: 'encouragement' },
-  { text: "Multiplication is just adding the same number again and again!", style: 'thinking' },
-  { text: "Hmm, I wonder! What happens when we put objects into rows and columns?", style: 'encouragement' },
-  { text: "That's exactly what an array does!", style: 'thinking' },
-  // STORY — Jack's Apple Baskets
-  { text: "Jack picked apples from the orchard. He has 4 baskets, and he puts exactly 3 apples in each basket. Jack wonders... how many apples does he have in total? Let's help Jack!", style: 'statement' },
-  { text: "Each basket has the same number of apples — that means they are equal groups! When groups are equal, we can find the total quickly using multiplication. 4 groups of 3 equals 12! Multiply means groups of the same size!", style: 'statement' },
-  { text: "Jack drew his baskets in neat rows, like a grid. This is called an array. Each row has 3 apples, and there are 4 rows. The number of groups times the size of each group equals the total! Crack the multiplication code!", style: 'statement' },
-  { text: "Jack was so excited! He learned he could use equal groups and arrays to multiply quickly instead of counting one by one. Multiplication — here we come! Your turn now!", style: 'celebration' },
-  // SIMULATE
-  { text: "Station one — Group and Count! Tap to add baskets and watch the total grow. Each basket has the same number of apples inside. Let's go!", style: 'statement' },
-  { text: "Station two — Array Builder! Look at the equal groups diagram. Find the missing number to complete the multiplication fact. Look carefully!", style: 'statement' },
-  { text: "Final station — Number Sentence! You will see a multiplication sentence with one blank. Use the number pad to fill it in. You've got this!", style: 'statement' },
-  // PLAY — Boss Battle
-  { text: "The Boss Battle begins! Answer the questions correctly to defeat the boss and claim your Multiplication Master trophy!", style: 'emphasis' },
-  { text: "You defeated the boss! The Golden Multiplication Trophy is yours!", style: 'celebration' },
-  // INTRO / reserved — not currently narrated on-screen, but pre-generated
-  // for future use (e.g. if IntroScreen narration is wired in later).
-  { text: "Let's explore equal groups and multiplication!", style: 'encouragement' },
+  ...introNarration(),
+  ...WONDER_QUESTIONS.flatMap((wonder) => [
+    { text: `Hmm, I wonder! ${wonder.question}`, style: 'encouragement' },
+    { text: wonder.subtext, style: 'thinking' },
+  ]),
+  ...storyNarrations.wholeNumbers,
+  ...simulationStationNarration(0),
+  ...simulationStationNarration(1),
+  ...simulationStationNarration(2),
+  ...CORRECT_NARRATIONS,
+  ...WRONG_NARRATIONS,
+  ...bossBattleNarration(),
+  ...bossWinNarration(),
 ];
 
 

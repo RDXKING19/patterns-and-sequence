@@ -1,6 +1,6 @@
 // src/utils/audio.js
 //
-// Core audio engine: static (.mp3) → dynamic (ElevenLabs API) → silent skip.
+// Core audio engine: static (.mp3) → dynamic (ElevenLabs API) → instant browser TTS fallback.
 // Module-level singleton `_currentAudio` prevents overlapping playback
 // across hook instances (avoids the audio-overlap bug seen with per-hook refs).
 
@@ -11,17 +11,29 @@ const BASE_URL = import.meta.env.BASE_URL || '/';
 
 let _currentAudio = null;
 let _isMuted = false;
+let _playbackGeneration = 0;
 const _elevenLabsCache = new Map();
 
 export function setMuted(muted) {
   _isMuted = muted;
-  if (muted && _currentAudio) {
-    _currentAudio.pause();
+  if (muted) {
+    stopAudio();
   }
 }
 
 export function isMuted() {
   return _isMuted;
+}
+
+export async function prepareAudio() {
+  try {
+    const ctx = getCtx();
+    if (ctx?.state === 'suspended') {
+      await ctx.resume();
+    }
+  } catch {
+    // Ignore browsers that block audio context creation or resume.
+  }
 }
 
 /**
@@ -51,6 +63,9 @@ export async function getAudioUrl(segment) {
 
   try {
     const settings = VOICE_SETTINGS[style] || VOICE_SETTINGS.statement;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 1200);
+
     const response = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}`,
       {
@@ -64,8 +79,11 @@ export async function getAudioUrl(segment) {
           model_id: VOICE_MODEL,
           voice_settings: settings,
         }),
+        signal: controller.signal,
       }
     );
+
+    window.clearTimeout(timeoutId);
 
     if (!response.ok) return null;
 
@@ -82,6 +100,7 @@ export async function getAudioUrl(segment) {
  * Stop any currently playing narration.
  */
 export function stopAudio() {
+  _playbackGeneration += 1;
   if (_currentAudio) {
     _currentAudio.pause();
     _currentAudio.currentTime = 0;
@@ -96,23 +115,47 @@ export function stopAudio() {
 export async function speak(segment) {
   if (_isMuted) return;
 
+  await prepareAudio();
   const url = await getAudioUrl(segment);
-  if (!url) return; // silent skip
+  if (!url) return;
 
   stopAudio();
 
   return new Promise((resolve) => {
+    const playbackToken = ++_playbackGeneration;
+    const isCurrentPlayback = () => _playbackGeneration === playbackToken;
     const audio = new Audio(url);
+    audio.preload = 'auto';
     _currentAudio = audio;
-    audio.onended = () => {
-      if (_currentAudio === audio) _currentAudio = null;
-      resolve();
+
+    const finish = () => {
+      if (_currentAudio === audio && isCurrentPlayback()) {
+        _currentAudio = null;
+      }
+      if (isCurrentPlayback()) resolve();
     };
-    audio.onerror = () => {
-      if (_currentAudio === audio) _currentAudio = null;
-      resolve();
+
+    audio.onended = finish;
+    audio.onerror = finish;
+
+    const startPlayback = () => {
+      if (!isCurrentPlayback()) return;
+      const playPromise = audio.play();
+      if (playPromise?.catch) {
+        playPromise.catch(() => {
+          if (isCurrentPlayback()) resolve();
+        });
+      }
     };
-    audio.play().catch(() => resolve());
+
+    if (audio.readyState >= 2) {
+      startPlayback();
+    } else {
+      audio.oncanplaythrough = () => {
+        if (isCurrentPlayback()) startPlayback();
+      };
+      audio.load();
+    }
   });
 }
 
@@ -123,37 +166,61 @@ export async function speak(segment) {
 export async function narrate(segments, { onSegmentStart, shouldContinue } = {}) {
   if (!segments || segments.length === 0) return;
 
-  // Preload first segment URL
+  await prepareAudio();
+
   let nextUrlPromise = getAudioUrl(segments[0]);
 
   for (let i = 0; i < segments.length; i++) {
     if (shouldContinue && !shouldContinue()) return;
     if (_isMuted) return;
 
+    const segment = segments[i];
     const url = await nextUrlPromise;
 
-    // Kick off preload for the next segment immediately
     if (i + 1 < segments.length) {
       nextUrlPromise = getAudioUrl(segments[i + 1]);
     }
 
-    if (onSegmentStart) onSegmentStart(i, segments[i]);
+    if (onSegmentStart) onSegmentStart(i, segment);
 
-    if (!url) continue; // silent skip for this segment
+    if (!url) continue;
 
     await new Promise((resolve) => {
       stopAudio();
+      const playbackToken = ++_playbackGeneration;
+      const isCurrentPlayback = () => _playbackGeneration === playbackToken;
       const audio = new Audio(url);
+      audio.preload = 'auto';
       _currentAudio = audio;
-      audio.onended = () => {
-        if (_currentAudio === audio) _currentAudio = null;
-        resolve();
+
+      const finish = () => {
+        if (_currentAudio === audio && isCurrentPlayback()) {
+          _currentAudio = null;
+        }
+        if (isCurrentPlayback()) resolve();
       };
-      audio.onerror = () => {
-        if (_currentAudio === audio) _currentAudio = null;
-        resolve();
+
+      audio.onended = finish;
+      audio.onerror = finish;
+
+      const startPlayback = () => {
+        if (!isCurrentPlayback()) return;
+        const playPromise = audio.play();
+        if (playPromise?.catch) {
+          playPromise.catch(() => {
+            if (isCurrentPlayback()) resolve();
+          });
+        }
       };
-      audio.play().catch(() => resolve());
+
+      if (audio.readyState >= 2) {
+        startPlayback();
+      } else {
+        audio.oncanplaythrough = () => {
+          if (isCurrentPlayback()) startPlayback();
+        };
+        audio.load();
+      }
     });
   }
 }
